@@ -1,0 +1,6 @@
+{
+  "name": "NoelLingo – Karácsonyi Angol Szótanuló",
+  "description": "Ünnepi angol szótanuló és kulturális kaland magyar, angol és portugál karácsonyi szokásokkal, kiejtés-ellenőrzővel, kvízekkel, ranglistával és közösségi fórummal.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

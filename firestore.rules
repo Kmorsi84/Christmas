@@ -1,0 +1,433 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Hardened Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateKey(key) {
+      return key is string && key.size() == 10 && key.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'magyar.orsolya1@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // 3. Entity Validation Blueprints (Anti-Update-Gap)
+    function isValidUserPrivateProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role', 'masteredWordIds',
+          'notificationsEnabled', 'reminderTime', 'monthlyGoalXp', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'masteredWordIds',
+          'notificationsEnabled', 'reminderTime', 'monthlyGoalXp', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.role is string && data.role in ['learner', 'admin']
+        && data.masteredWordIds is list
+        && data.masteredWordIds.size() <= 200
+        && (data.masteredWordIds.size() == 0 || (data.masteredWordIds[0] is string && data.masteredWordIds[0].size() <= 128))
+        && data.notificationsEnabled is bool
+        && data.reminderTime is string && data.reminderTime.size() == 5 && data.reminderTime.matches('^[0-2][0-9]:[0-5][0-9]$')
+        && data.monthlyGoalXp is number && data.monthlyGoalXp >= 100 && data.monthlyGoalXp <= 50000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailyStat(data, userId, dateKey) {
+      return data.keys().hasAll([
+          'userId', 'dateKey', 'xp', 'wordsPracticed',
+          'pronunciationChecks', 'pronunciationScoreSum', 'quizzesCompleted', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'dateKey', 'xp', 'wordsPracticed',
+          'pronunciationChecks', 'pronunciationScoreSum', 'quizzesCompleted', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.dateKey is string && data.dateKey == dateKey && isValidDateKey(data.dateKey)
+        && data.xp is number && data.xp >= 0 && data.xp <= 10000
+        && data.wordsPracticed is number && data.wordsPracticed >= 0 && data.wordsPracticed <= 500
+        && data.pronunciationChecks is number && data.pronunciationChecks >= 0 && data.pronunciationChecks <= 500
+        && data.pronunciationScoreSum is number && data.pronunciationScoreSum >= 0 && data.pronunciationScoreSum <= 50000
+        && data.quizzesCompleted is number && data.quizzesCompleted >= 0 && data.quizzesCompleted <= 200
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'xp', 'streakDays', 'wordsMastered',
+          'avgPronunciation', 'quizzesCompleted', 'favoriteChapter', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'xp', 'streakDays', 'wordsMastered',
+          'avgPronunciation', 'quizzesCompleted', 'favoriteChapter', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.xp is number && data.xp >= 0 && data.xp <= 500000
+        && data.streakDays is number && data.streakDays >= 0 && data.streakDays <= 3660
+        && data.wordsMastered is number && data.wordsMastered >= 0 && data.wordsMastered <= 500
+        && data.avgPronunciation is number && data.avgPronunciation >= 0 && data.avgPronunciation <= 100
+        && data.quizzesCompleted is number && data.quizzesCompleted >= 0 && data.quizzesCompleted <= 10000
+        && data.favoriteChapter is string && data.favoriteChapter in ['hungarian', 'english', 'portuguese', 'daily']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVocabularyEntry(data) {
+      return data.keys().hasAll([
+          'english', 'hungarian', 'nativeTerm', 'ipa', 'chapter', 'kind',
+          'exampleEn', 'exampleHu', 'culturalNote', 'imageKey',
+          'isDailyFeatured', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'english', 'hungarian', 'nativeTerm', 'ipa', 'chapter', 'kind',
+          'exampleEn', 'exampleHu', 'culturalNote', 'imageKey',
+          'isDailyFeatured', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.english is string && data.english.size() >= 1 && data.english.size() <= 120
+        && data.hungarian is string && data.hungarian.size() >= 1 && data.hungarian.size() <= 120
+        && data.nativeTerm is string && data.nativeTerm.size() <= 120
+        && data.ipa is string && data.ipa.size() >= 1 && data.ipa.size() <= 120
+        && data.chapter is string && data.chapter in ['hungarian', 'english', 'portuguese', 'daily']
+        && data.kind is string && data.kind in ['food', 'tradition', 'phrase']
+        && data.exampleEn is string && data.exampleEn.size() >= 1 && data.exampleEn.size() <= 280
+        && data.exampleHu is string && data.exampleHu.size() >= 1 && data.exampleHu.size() <= 280
+        && data.culturalNote is string && data.culturalNote.size() >= 1 && data.culturalNote.size() <= 600
+        && data.imageKey is string && data.imageKey in ['hero', 'hu_food', 'hu_tradition', 'en_food', 'en_tradition', 'pt_feast']
+        && data.isDailyFeatured is bool
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidForumPost(data) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'category', 'title', 'content',
+          'likesCount', 'repliesCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'category', 'title', 'content',
+          'likesCount', 'repliesCount', 'createdAt', 'updatedAt'
+        ])
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && data.category is string && data.category in ['tips', 'recipes', 'english', 'traditions']
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 140
+        && data.content is string && data.content.size() >= 5 && data.content.size() <= 2000
+        && data.likesCount is number && data.likesCount >= 0 && data.likesCount <= 100000
+        && data.repliesCount is number && data.repliesCount >= 0 && data.repliesCount <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidForumReply(data, postId) {
+      return data.keys().hasAll(['postId', 'authorId', 'authorName', 'content', 'createdAt'])
+        && data.keys().hasOnly(['postId', 'authorId', 'authorName', 'content', 'createdAt'])
+        && data.postId is string && data.postId == postId && isValidId(data.postId)
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidForumLike(data, postId, userId) {
+      return data.keys().hasAll(['postId', 'userId', 'createdAt'])
+        && data.keys().hasOnly(['postId', 'userId', 'createdAt'])
+        && data.postId is string && data.postId == postId && isValidId(data.postId)
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, userId) {
+      return data.keys().hasAll(['uid', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'grantedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.grantedAt is timestamp;
+    }
+
+    // 4. Collection Rules
+
+    // Private User Profile (PII-isolated)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPrivateProfile(incoming(), userId)
+        && incoming().role == 'learner'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserPrivateProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Owner profile/settings/progress update (cannot escalate role)
+          (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'masteredWordIds', 'notificationsEnabled',
+              'reminderTime', 'monthlyGoalXp', 'updatedAt'
+            ]))
+          ||
+          // Action: Admin override
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'role', 'masteredWordIds', 'notificationsEnabled',
+              'reminderTime', 'monthlyGoalXp', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // Subcollection: Monthly Daily Stats (Master Gate enforced)
+      match /dailyStats/{dateKey} {
+        allow get: if isSignedIn()
+          && isValidId(userId)
+          && isValidDateKey(dateKey)
+          && (isOwner(userId) || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list: if isSignedIn()
+          && resource.data.userId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidDateKey(dateKey)
+          && isOwner(userId)
+          && isValidDailyStat(incoming(), userId, dateKey)
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidDateKey(dateKey)
+          && isValidDailyStat(incoming(), userId, dateKey)
+          && incoming().userId == existing().userId
+          && incoming().dateKey == existing().dateKey
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && (
+            (isOwner(userId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'xp', 'wordsPracticed', 'pronunciationChecks',
+                'pronunciationScoreSum', 'quizzesCompleted', 'updatedAt'
+              ]))
+            || isAdmin()
+          );
+
+        allow delete: if isValidId(userId) && isValidDateKey(dateKey) && isAdmin();
+      }
+    }
+
+    // Public Leaderboard Profiles (PII-free)
+    match /publicProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && resource.data.xp >= 0;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'xp', 'streakDays', 'wordsMastered',
+              'avgPronunciation', 'quizzesCompleted', 'favoriteChapter', 'updatedAt'
+            ]))
+          || isAdmin()
+        );
+
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // Shared Festive Vocabulary (Admin-managed)
+    match /vocabulary/{wordId} {
+      allow get: if isSignedIn() && isValidId(wordId);
+      allow list: if isSignedIn() && resource.data.chapter in ['hungarian', 'english', 'portuguese', 'daily'];
+
+      allow create: if isAdmin()
+        && isValidId(wordId)
+        && isValidVocabularyEntry(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(wordId)
+        && isValidVocabularyEntry(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'english', 'hungarian', 'nativeTerm', 'ipa', 'chapter', 'kind',
+          'exampleEn', 'exampleHu', 'culturalNote', 'imageKey',
+          'isDailyFeatured', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(wordId) && isAdmin();
+    }
+
+    // Community Forum Posts
+    match /forumPosts/{postId} {
+      allow get: if isSignedIn() && isValidId(postId);
+      allow list: if isSignedIn() && resource.data.category in ['tips', 'recipes', 'english', 'traditions'];
+
+      allow create: if isVerified()
+        && isValidId(postId)
+        && isValidForumPost(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().likesCount == 0
+        && incoming().repliesCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/publicProfiles/$(request.auth.uid));
+
+      allow update: if isVerified()
+        && isValidId(postId)
+        && isValidForumPost(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Author edits post content
+          (existing().authorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'updatedAt']))
+          ||
+          // Action 2: Atomic like increment
+          (incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && incoming().likesCount == existing().likesCount + 1
+            && !exists(/databases/$(database)/documents/forumPosts/$(postId)/likes/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/forumPosts/$(postId)/likes/$(request.auth.uid)))
+          ||
+          // Action 3: Atomic unlike decrement
+          (incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && incoming().likesCount == existing().likesCount - 1
+            && exists(/databases/$(database)/documents/forumPosts/$(postId)/likes/$(request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/forumPosts/$(postId)/likes/$(request.auth.uid)))
+          ||
+          // Action 4: Reply counter increment
+          (incoming().diff(existing()).affectedKeys().hasOnly(['repliesCount', 'updatedAt'])
+            && incoming().repliesCount == existing().repliesCount + 1)
+          ||
+          // Action 5: Admin moderation
+          isAdmin()
+        );
+
+      allow delete: if isVerified()
+        && isValidId(postId)
+        && (existing().authorId == request.auth.uid || isAdmin());
+
+      // Forum Replies Subcollection (Master Gate enforced)
+      match /replies/{replyId} {
+        allow get: if isSignedIn()
+          && isValidId(postId)
+          && isValidId(replyId)
+          && exists(/databases/$(database)/documents/forumPosts/$(postId));
+
+        allow list: if isSignedIn() && resource.data.postId == postId;
+
+        allow create: if isVerified()
+          && isValidId(postId)
+          && isValidId(replyId)
+          && isValidForumReply(incoming(), postId)
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/forumPosts/$(postId));
+
+        allow delete: if isVerified()
+          && isValidId(postId)
+          && isValidId(replyId)
+          && (existing().authorId == request.auth.uid || isAdmin());
+      }
+
+      // Forum Likes Subcollection (Master Gate + Atomicity Guarantee)
+      match /likes/{userId} {
+        allow get: if isSignedIn()
+          && isValidId(postId)
+          && isValidId(userId)
+          && isOwner(userId);
+
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(postId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && isValidForumLike(incoming(), postId, userId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/forumPosts/$(postId))
+          && getAfter(/databases/$(database)/documents/forumPosts/$(postId)).data.likesCount
+             == get(/databases/$(database)/documents/forumPosts/$(postId)).data.likesCount + 1;
+
+        allow delete: if isVerified()
+          && isValidId(postId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/forumPosts/$(postId))
+          && getAfter(/databases/$(database)/documents/forumPosts/$(postId)).data.likesCount
+             == get(/databases/$(database)/documents/forumPosts/$(postId)).data.likesCount - 1;
+      }
+    }
+
+    // Trusted Admin Registry
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isBootstrappedAdmin());
+      allow list: if false;
+      allow create: if isBootstrappedAdmin()
+        && isValidId(userId)
+        && isValidAdminRecord(incoming(), userId)
+        && incoming().grantedAt == request.time;
+      allow delete: if isBootstrappedAdmin() && isValidId(userId);
+    }
+  }
+}

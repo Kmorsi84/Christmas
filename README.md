@@ -1,11 +1,27 @@
-<div align="center">
+# NoelLingo – Karácsonyi Angol Szótanuló
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Ünnepi angol szótanuló, kulturális szótár és közösségi alkalmazás magyar, angol és portugál karácsonyi ételekkel és szokásokkal.
 
-  <h1>Built with AI Studio</h2>
+## Főbb funkciók
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+- **Napi ünnepi angol kifejezés** – minden nap friss kifejezés IPA átírással, példamondattal és hangfájllal.
+- **Kulturális szótárfejezetek** – Magyar, Angol, Portugál karácsonyi ételek és szokások + Napi angol idiómák, valósághű fotókkal.
+- **Interaktív hangfájlok és kiejtés-ellenőrző** – Brit és amerikai hangzás normál és lassított (0.75×) tempóban, mikrofon alapú kiejtés-értékeléssel és XP jutalmakkal.
+- **Karácsonyi kvízjátékok** – Szókincs, Hallás utáni és Kulturális kvízmódok fejezetenként.
+- **Versenyképes ranglista és havi fejlődési statisztika** – Valós idejű ranglista és havi grafikonok Firebase Firestore szinkronizálással.
+- **Közösségi fórum** – Receptek, tanulási tippek, válaszok és kedvelések.
+- **Push értesítések és PWA** – Napi gyakorlási emlékeztető és telepíthető mobil/asztali webalkalmazás sötét móddal.
+- **Admin tartalomkezelő** – Szerveroldalon ellenőrzött belépési kóddal (`ADMIN_ACCESS_CODE`).
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Feltöltés GitHub (`Christmas`) repository-ba
 
-</div>
+Az alkalmazás forráskódját az AI Studio beépített GitHub exportjával vagy helyi git paranccsal töltheted fel a saját `Christmas` repository-dba:
+
+```bash
+git init
+git add .
+git commit -m "Initial commit: NoelLingo karácsonyi szótanuló"
+git branch -M main
+git remote add origin https://github.com/<felhasznaloneved>/Christmas.git
+git push -u origin main
+```
